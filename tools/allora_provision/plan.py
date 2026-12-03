@@ -14,6 +14,7 @@ for any other program that writes plans (the control website) to check itself ag
 """
 import importlib.util
 import json
+import math
 import os
 
 from tools.allora_provision.node_config import (DRIVERS, board_row, check_pair,
@@ -36,6 +37,13 @@ RF_KEYS = ("sf", "freq", "bandwidth")
 
 # The spreading factors a LoRa radio runs in the explicit-header mode AlLoRa uses.
 SPREADING_FACTORS = (7, 8, 9, 10, 11, 12)
+
+# The bandwidths in kHz a plan may ask for, all three taken by both LoRa drivers (the SX127x
+# driver's `bw_converter`, the SX1262 driver's `setBandwidth`). 125 and 250 have carried a
+# transfer on these boards (docs run 2026-08-05, SX127x pair); 500 has only been read back from
+# the modem's register. The drivers take narrower ones too, from 10.4 kHz, which nobody has
+# tried here. The control site keeps the same list.
+BANDWIDTHS = (125, 250, 500)
 
 _REQUIRED = ("mode", "fleet", "posture", "rf", "edges", "hub")
 
@@ -260,9 +268,9 @@ def _validate_keys(entry, where):
 
 
 def _validate_rf(rf, name):
-    """One link's setting: all three values, a spreading factor a LoRa radio runs, and a
-    frequency and a bandwidth that are positive numbers. Whether the radio supports that
-    frequency or bandwidth is not checked here."""
+    """One link's setting: all three values, a spreading factor a LoRa radio runs, a bandwidth
+    from `BANDWIDTHS`, and a frequency that is a positive number. Whether the radio supports
+    that frequency is not checked here."""
     if not isinstance(rf, dict):
         raise ValueError("{} is not a block of {}.".format(name, ", ".join(RF_KEYS)))
     missing = [key for key in RF_KEYS if key not in rf]
@@ -274,14 +282,20 @@ def _validate_rf(rf, name):
     if unknown:
         raise ValueError("{} names {}, and holds only {}.".format(
             name, ", ".join(unknown), ", ".join(RF_KEYS)))
-    if isinstance(rf["sf"], bool) or rf["sf"] not in SPREADING_FACTORS:
+    # `type is int`, because 7.0 equals 7 and a board's driver is handed a float.
+    if type(rf["sf"]) is not int or rf["sf"] not in SPREADING_FACTORS:
         raise ValueError("{} says sf {}, and a LoRa radio runs {}.".format(
             name, rf["sf"], ", ".join(str(sf) for sf in SPREADING_FACTORS)))
     for key, unit in (("freq", "MHz"), ("bandwidth", "kHz")):
         value = rf[key]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        # `json.load` reads Infinity and NaN, which no radio takes; NaN fails every comparison.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) or value <= 0:
             raise ValueError("{} says {} {}, which is not a number of {}.".format(
                 name, key, json.dumps(value), unit))
+    if rf["bandwidth"] not in BANDWIDTHS:
+        raise ValueError("{} says bandwidth {}, and a plan runs {} kHz.".format(
+            name, json.dumps(rf["bandwidth"]), ", ".join(str(bw) for bw in BANDWIDTHS)))
 
 
 def _validate_blocks(entry, where, role):

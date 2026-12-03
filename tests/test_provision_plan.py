@@ -908,3 +908,21 @@ def test_replacing_a_broken_node_keeps_its_name_and_takes_its_slot(tmp_path, mon
     assert [e["name"] for e in roster] == ["S"]
     assert roster[0]["device_id"] == DEVICE_IDS[THIRD_PORT]
     assert dead not in json.dumps(roster), "the Hub would poll a fingerprint nobody holds"
+
+
+@pytest.mark.parametrize("rf, said", [
+    ({"sf": 7.0, "freq": 868, "bandwidth": 125}, "says sf 7.0"),
+    ({"sf": 7, "freq": float("inf"), "bandwidth": 125}, "says freq Infinity"),
+    ({"sf": 7, "freq": float("nan"), "bandwidth": 125}, "says freq NaN"),
+], ids=["sf as a float", "freq infinite", "freq not a number"])
+def test_a_radio_setting_no_board_can_take_is_refused(rf, said):
+    """JSON reads `7.0` and `Infinity` without complaint, and a board would boot on neither."""
+    doc = {"version": 1, "mode": "scratch", "fleet": "f", "posture": "secure",
+           "session_id": None, "rf": rf,
+           "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262",
+                      "firmware": None}],
+           "hub": {"mac": "9eeff0e0", "name": None, "board": "t3s3", "radio": "sx127x",
+                   "firmware": None}}
+    with pytest.raises(ValueError) as raised:
+        plan_module.validate(doc)
+    assert said in str(raised.value)

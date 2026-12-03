@@ -656,3 +656,17 @@ def test_a_board_on_firmware_older_than_the_program_gets_nothing_written(
     assert "firmware" in tail and "3.0" in tail
     assert wire.on(old_port, "main.py") is None
     assert wire.on(old_port, "AlLoRa.json") is None
+
+
+def test_the_wizard_asks_again_for_a_radio_setting_a_plan_does_not_run():
+    """A bandwidth or spreading factor the plan refuses is asked again on the spot, not found
+    out after every other question has been answered and the plan approved."""
+    from tools.allora_provision.setup import Prompt, ask_rf
+
+    script = iter(["13", "7", "868", "62", "250"])
+    out = io.StringIO()
+    rf = ask_rf(Prompt(read=lambda _q: next(script), out=out), {"rf": {}}, extending=False)
+    assert rf == {"sf": 7, "freq": 868, "bandwidth": 250}
+    said = out.getvalue()
+    assert "7, 8, 9, 10, 11, 12" in said
+    assert "125, 250, 500" in said

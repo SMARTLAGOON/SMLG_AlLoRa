@@ -107,13 +107,16 @@ class Prompt:
                 return answer
             self.bullet("an answer is needed here.")
 
-    def number(self, question, default=None, low=None, high=None):
+    def number(self, question, default=None, low=None, high=None, one_of=None):
         while True:
             raw = self._ask(question, default)
             try:
                 value = int(raw)
             except ValueError:
                 self.bullet("that is not a number.")
+                continue
+            if one_of is not None and value not in one_of:
+                self.bullet("it is one of {}.".format(", ".join(str(v) for v in one_of)))
                 continue
             if low is not None and value < low:
                 self.bullet("the smallest this can be is {}.".format(low))
@@ -577,10 +580,16 @@ def ask_firmware(prompt, images, hardware, extending):
 
 
 def ask_rf(prompt, known, extending):
-    """The radio settings both ends of this deployment will share."""
+    """The radio settings both ends of this deployment will share.
+
+    A spreading factor or bandwidth is asked again until it is one the plan runs, so the
+    operator hears it now rather than after approving a plan `write` then refuses.
+    """
+    allowed = {"sf": plan_module.SPREADING_FACTORS, "bandwidth": plan_module.BANDWIDTHS}
     return {field: prompt.number(
         "Radio {}?".format(spelled),
-        default=known["rf"].get(field, DEFAULT_RF[field]) if extending else DEFAULT_RF[field])
+        default=known["rf"].get(field, DEFAULT_RF[field]) if extending else DEFAULT_RF[field],
+        one_of=allowed.get(field))
         for field, spelled in _ASKED_RF}
 
 

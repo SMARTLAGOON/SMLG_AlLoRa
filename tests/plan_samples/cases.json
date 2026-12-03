@@ -92,6 +92,44 @@
                "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
     },
     {
+      "name": "an Edge at 250 kHz",
+      "verdict": "accept",
+      "why": "250 kHz is in the plan's list, and the one bandwidth besides 125 that has carried a transfer on these boards.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "rf": {"sf": 9, "freq": 868, "bandwidth": 250}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a bandwidth of 62.5 kHz",
+      "verdict": "refuse",
+      "why": "The drivers take 62.5 kHz, and a plan's list is 125, 250 and 500 until a narrower one is tried here.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 62.5},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a default at 500 kHz",
+      "verdict": "accept",
+      "why": "500 kHz is in the plan's list: both drivers take it, though it has only been read back from the modem, never carried a transfer.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 500},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "an rf block with a key it does not hold",
+      "verdict": "refuse",
+      "why": "A link's rf is sf, freq and bandwidth. A coding rate written there would be dropped without a word.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "rf": {"sf": 9, "freq": 868, "bandwidth": 125, "cr": 2}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
       "name": "spreading factor 13",
       "verdict": "refuse",
       "why": "A LoRa radio runs spreading factors 7 to 12 in the explicit-header mode AlLoRa uses.",

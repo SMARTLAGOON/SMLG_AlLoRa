@@ -37,6 +37,8 @@ _REFUSED_FOR = {
     "a data_sink on an Edge": "edge 1 carries a data_sink",
     "a sink kind the node program does not build": "'kafka'",
     "a sink key its kind does not take": "'hosts'",
+    "a bandwidth of 62.5 kHz": "says bandwidth 62.5, and a plan runs 125, 250, 500 kHz",
+    "an rf block with a key it does not hold": "names cr, and holds only sf, freq, bandwidth",
     "a secret in a sink": "holds a token",
     "the result path inside the sink": "'result_path' inside the block",
     "an http sink with no url": "names no url",
