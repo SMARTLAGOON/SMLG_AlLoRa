@@ -281,6 +281,7 @@ def deployment_defaults(entries):
     every question can be answered with Enter.
     """
     defaults = {"posture": "secure", "radio": "sx127x", "board": DEFAULT_BOARD, "rf": {}}
+    hub_rf = {}
     for entry in entries:
         if entry.get("posture"):
             defaults["posture"] = entry["posture"]
@@ -288,13 +289,20 @@ def deployment_defaults(entries):
             defaults["radio"] = entry["radio"]
         if entry.get("board"):
             defaults["board"] = entry["board"]
-        if entry.get("role") != "edge":
-            continue
         block = entry.get("connector") or {}
         stated = {key: block[key] for key in plan_module.RF_KEYS
                   if block.get(key) is not None}
-        if stated:
+        if not stated:
+            continue
+        if entry.get("role") == "hub":
+            hub_rf = stated
+        elif entry.get("role") == "edge":
             defaults["rf"] = stated
+    # The Hub starts on the deployment's default, and an Edge may carry its own setting, so the
+    # Hub's record is the one to follow. A fleet registered before the Hub recorded it falls
+    # back to the last Edge, which in such a fleet is on the default like every other.
+    if hub_rf:
+        defaults["rf"] = hub_rf
     return defaults
 
 
@@ -731,8 +739,12 @@ def run_plan(plan, boards, result, prompt=None, runner=None, sleep=None):
             reached.add(edge["mac"])
             stage(index, "Edge {} on {}".format(index, port))
             board = Board(port, runner=runner, sleep=sleep)
+            # An Edge whose link differs from the default carries its own setting. It lands in
+            # the Edge's config and in its fleet record, which is what its row in the Hub's
+            # roster is written from, so both ends of the link start on it.
             provision_edge(board, fleet, result, name=edge["name"],
-                           session_id=plan["session_id"], **dict(common, **hardware(edge)))
+                           session_id=plan["session_id"],
+                           **dict(common, rf=edge.get("rf", plan["rf"]), **hardware(edge)))
             finished.append(board)
 
         hub_port = ports[plan["hub"]["mac"]]
@@ -1005,6 +1017,9 @@ def apply(doc, result, runner=None, sleep=None):
     """
     result.step("plan", "{} mode, {} edge(s), fleet {}".format(
         doc["mode"], len(doc["edges"]), doc["fleet"]))
+    # Before any board is looked at: reading one stops its program, and the boards this plan
+    # names are left to the run to restart, which a refused plan never reaches.
+    plan_module.require_carried(doc)
     boards = look_for_boards(runner=runner)
     owned = set()
     try:

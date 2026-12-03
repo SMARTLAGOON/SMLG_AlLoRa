@@ -223,15 +223,37 @@ the operator can keep, diff, re-run and hand to somebody else.
 }
 ```
 
-**Each node names its own board, radio and firmware. The RF settings stay run-level.** The pair
-above is the bench pair: an SX1262 Edge and an SX127x Hub. One radio for the whole run could not
-describe it, and a plan that tried wrote one of the two boards a driver for a chip it does not
-have. Which chip a node has and where it is attached is a fact about that node; how the radio is
-tuned is a fact about the deployment, because `sf`, `freq` and `bandwidth` have to agree across
-the pair or the two ends do not hear each other. A per-node tuning would be a way to build a
-fleet that cannot talk, so `rf` must never move into an entry.
+**Each node names its own board, radio and firmware.** The pair above is the bench pair: an
+SX1262 Edge and an SX127x Hub. One radio for the whole run could not describe it, and a plan that
+tried wrote one of the two boards a driver for a chip it does not have.
 
-**Firmware is per node for the same reason, and it is the more dangerous half.** Per-node radio
+**RF is per link, and the plan's `rf` is the default.** `sf`, `freq` and `bandwidth` have to
+agree across a pair or the two ends do not hear each other, and a pair is one link: the Hub
+retunes to each Edge's setting before it visits it. So the Hub starts on the plan's `rf`, every
+Edge without a setting of its own uses it, and an Edge whose link differs carries its own `rf`
+block with all three keys. `apply` writes that block into the Edge's config and into the Edge's
+row in the Hub's `Nodes.json`, so both ends start on it. The Hub's entry never carries an `rf`.
+
+```json
+"edges": [{"mac": "4a274ae0", "name": "near", "board": "t3s3", "radio": "sx1262", "firmware": null},
+          {"mac": "9eeff0f4", "name": "far", "board": "t3s3", "radio": "sx127x", "firmware": null,
+           "rf": {"sf": 11, "freq": 868, "bandwidth": 125}}]
+```
+
+**An entry may say more than `apply` carries out yet, and such a plan is refused whole.** An
+Edge may name its `data_source` and a Hub its `data_sink`, as the blocks the node's config takes.
+A node may run on a `computer` (any machine running the Python library), bound by `host` instead
+of `mac`, reaching the air through an `adapter` block: a flashed board, its radio, and the `link`
+it runs over (`usb`, `serial` or `wifi`, the library's adapters, with the settings each one
+reads). `validate` checks all of these, and `apply` refuses a plan that uses one before it
+reads any board, because writing the blocks into a config and setting up a computer are not
+built. A key a plan entry does not know is refused, never dropped, and a plan never holds a
+secret: a `token` or a Wi-Fi `psw` is written on the box. `tests/plan_samples/cases.json` holds
+sample plans with the verdict this toolkit gives each one, for any other program that writes
+plans to check itself against.
+
+**Firmware is per node for the same reason as board and radio, and it is the more dangerous
+half.** Per-node radio
 with one image for the run would let a plan describe the mixed pair and then flash the SX1262
 board with the SX127x build, with every step still reporting success. `setup` picks each node
 the newest local build whose filename names that node's target, `<board>-<radio>`, and a node
@@ -240,11 +262,13 @@ plan is approved.
 
 **A plan may be written before the hardware is on the desk.** Board, radio, role, name, posture
 and RF are design-time facts, which somebody planning a deployment knows; which physical unit
-fills a slot is a bench-time fact, which they do not. So `mac` may be `null`: the document is
+fills a slot is a bench-time fact, which they do not. So `mac` (or a computer's `host`) may be
+`null`: the document is
 valid, `provision setup` binds it to the boards answering, and `apply` refuses an unbound plan
 and names the slots that need a board. Nothing is ever flashed against a slot nobody has filled.
 
-**A plan names boards by MAC, never by port.** The port is not an identity: on native USB it
+**A plan names flashed boards by MAC, never by port** (a computer is named by `host`). The port
+is not an identity: on native USB it
 re-enumerates on every hard reset, so a plan recording ports would aim Monday's intent at
 whichever board happened to land on that path on Tuesday. `provision ports` prints the MAC of
 every board answering. A plan naming a board nobody plugged in fails at the desk, before the

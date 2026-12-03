@@ -327,12 +327,17 @@ def test_each_node_carries_its_own_board_and_radio_so_a_mixed_pair_is_expressibl
     assert "radio" not in doc, "a run-level radio is the thing that could not describe this"
 
 
-def test_the_rf_settings_stay_run_level_because_both_ends_have_to_agree():
+def test_the_plan_s_rf_is_the_default_and_an_entry_never_spells_a_setting_loose():
+    """Both ends of a link have to agree, so a setting is a whole rf block: the plan's own, which
+    is the default, or an Edge's, for its one link. Never one loose value on a node."""
     doc = _plan_for([_node(mac="aa", radio="sx1262")], _node(mac="bb"))
     assert doc["rf"] == {"sf": 7, "freq": 868, "bandwidth": 125}
     for entry in [doc["hub"]] + doc["edges"]:
         assert not set(entry) & {"sf", "freq", "bandwidth"}, \
-            "a per-node tuning is a way to build a fleet that cannot talk"
+            "a loose value on one node is a way to build a fleet that cannot talk"
+    with pytest.raises(ValueError) as raised:
+        plan_module.validate(_plan_for([_node(mac="aa", sf=11)], _node(mac="bb")))
+    assert "'sf'" in str(raised.value)
 
 
 def test_a_node_that_names_no_radio_describes_half_a_node():
@@ -393,6 +398,103 @@ def test_apply_runs_the_plan_setup_wrote_and_asks_nothing(tmp_path, monkeypatch)
     assert set(roles) == {"edge", "hub"}
     assert roles["edge"]["device_id"] == DEVICE_IDS[EDGE_PORT]
     assert json.loads(wire.on(HUB_PORT, "Nodes.json"))[0]["device_id"] == DEVICE_IDS[EDGE_PORT]
+
+
+def _write_plan(path, doc):
+    with open(str(path), "w") as f:
+        json.dump(doc, f)
+    return str(path)
+
+
+def test_an_edge_with_its_own_rf_is_provisioned_on_it_and_the_hub_polls_it_there(
+        tmp_path, monkeypatch):
+    """Both ends of the link start in agreement: the Edge's config and its row in the Hub's
+    roster carry the Edge's own setting, and the Hub itself starts on the default."""
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    far = _node(mac=MACS[EDGE_PORT], name="far", rf={"sf": 11, "freq": 868, "bandwidth": 125})
+    doc = _plan_for([far], _node(mac=MACS[HUB_PORT]))
+    wire = FakeWire()
+    code, tail = _run((), wire, ["apply", _write_plan(tmp_path / "plan.json", doc),
+                                 "--fleet", str(tmp_path / "fleet")])
+
+    assert code == 0, tail
+    assert json.loads(wire.on(EDGE_PORT, "AlLoRa.json"))["connector"]["sf"] == 11
+    row = json.loads(wire.on(HUB_PORT, "Nodes.json"))[0]
+    assert row["connector"]["sf"] == 11
+    assert json.loads(wire.on(HUB_PORT, "AlLoRa.json"))["connector"]["sf"] == 7
+
+
+def test_extending_a_fleet_with_a_far_edge_offers_the_hub_s_setting_not_the_far_one(
+        tmp_path, monkeypatch):
+    """With RF per link, the Edges of one fleet may disagree. The setting a new Edge should
+    default to is the one the Hub starts on, which the Hub's record holds, never whichever
+    Edge happens to be registered last."""
+    from tools.allora_provision.setup import deployment_defaults
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    far = _node(mac=MACS[EDGE_PORT], name="far", rf={"sf": 11, "freq": 868, "bandwidth": 125})
+    wire = FakeWire()
+    code, tail = _run((), wire, ["apply", _write_plan(
+        tmp_path / "plan.json", _plan_for([far], _node(mac=MACS[HUB_PORT]))),
+        "--fleet", str(tmp_path / "fleet")])
+    assert code == 0, tail
+
+    assert deployment_defaults(_registry(tmp_path / "fleet"))["rf"]["sf"] == 7
+
+
+@pytest.mark.parametrize("where,block", [
+    ("edge", {"data_source": {"kind": "disk", "file_queue_size": 8}}),
+    ("hub", {"data_sink": {"kind": "mqtt", "host": "broker.local"}}),
+])
+def test_a_boundary_this_toolkit_cannot_write_yet_stops_the_run_before_a_board_is_flashed(
+        tmp_path, monkeypatch, where, block):
+    """A valid plan, and one `apply` cannot carry out yet: refused whole, never half applied."""
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    edge, hub = _node(mac=MACS[EDGE_PORT], name="S"), _node(mac=MACS[HUB_PORT])
+    (edge if where == "edge" else hub).update(block)
+    wire = FakeWire()
+    code, tail = _run((), wire, ["apply", _write_plan(tmp_path / "plan.json",
+                                                      _plan_for([edge], hub)),
+                                 "--fleet", str(tmp_path / "fleet")])
+
+    assert code != 0
+    assert list(block)[0] in tail
+    assert wire.flashed() == [] and wire.on(EDGE_PORT, "AlLoRa.json") is None
+    # Refused before any board is even read: reading one stops its program, and a field node
+    # left stopped by a refused plan is off the air until somebody drives out to reset it.
+    assert not [call for call in wire.calls if EDGE_PORT in " ".join(call)]
+
+
+def test_a_node_on_a_computer_stops_the_run_and_says_that_path_is_not_built(
+        tmp_path, monkeypatch):
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    hub = {"host": "rakpios.local", "name": "G", "board": "computer", "firmware": None,
+           "adapter": {"mac": MACS[HUB_PORT], "board": "t3s3", "radio": "sx127x",
+                       "firmware": None, "link": "usb"}}
+    wire = FakeWire()
+    code, tail = _run((), wire, ["apply", _write_plan(
+        tmp_path / "plan.json", _plan_for([_node(mac=MACS[EDGE_PORT], name="S")], hub)),
+        "--fleet", str(tmp_path / "fleet")])
+
+    assert code != 0
+    assert "computer" in tail
+    assert not [call for call in wire.calls if EDGE_PORT in " ".join(call)]
+
+
+def test_a_computer_with_no_firmware_key_is_refused_by_name_not_a_traceback(
+        tmp_path, monkeypatch):
+    """A computer gets no firmware, and the refusals tell the writer to leave the key out."""
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    hub = {"host": "pi.local", "name": "G", "board": "computer",
+           "adapter": {"mac": None, "board": "t3s3", "radio": "sx127x", "firmware": None,
+                       "link": "usb"}}
+    # Written as the website writes it, not through `build`, which would fill the key in.
+    doc = _plan_for([_node(mac=MACS[EDGE_PORT], name="S")], _node())
+    doc["hub"] = hub
+    code, tail = _run((), FakeWire(), ["apply", _write_plan(tmp_path / "plan.json", doc),
+                                       "--fleet", str(tmp_path / "fleet")])
+
+    assert code != 0
+    assert "runs on a computer" in tail
 
 
 def test_apply_says_which_board_is_missing_rather_than_provisioning_half_a_pair(

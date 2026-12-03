@@ -1,0 +1,292 @@
+{
+  "about": "Plans the toolkit's plan.validate and the control site's plan check must judge the same way: each case is accepted by both or refused by both. The site keeps a byte-identical copy of this file and runs its own check over it. Change it here first, then copy it there.",
+  "cases": [
+    {
+      "name": "the bench pair",
+      "verdict": "accept",
+      "why": "Two T3-S3s carrying different radios, bound by MAC, on the default setting.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a design with no board bound yet",
+      "verdict": "accept",
+      "why": "A plan may be written before the hardware is in the room; running it is what needs a MAC.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": null, "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": null, "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a far Edge on its own setting",
+      "verdict": "accept",
+      "why": "RF is per link: an Edge whose link differs from the default carries its own rf.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "near", "board": "t3s3", "radio": "sx1262", "firmware": null},
+                         {"mac": "9eeff0f4", "name": "far", "board": "t3s3", "radio": "sx127x", "firmware": null,
+                          "rf": {"sf": 11, "freq": 868, "bandwidth": 125}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "an Edge that names its source and a Hub that names its sink",
+      "verdict": "accept",
+      "why": "data_source on an Edge, data_sink on a Hub, each a kind the node program builds with keys that kind takes.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "data_source": {"kind": "disk", "file_queue_size": 8}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "mqtt", "host": "broker.local", "port": 1883}}}
+    },
+    {
+      "name": "a Hub on a computer with a T3-S3 adapter on USB",
+      "verdict": "accept",
+      "why": "A hosted board is bound by host, has no radio of its own, and reaches the air through an adapter. The adapter carries the radio, so the entry does not.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "an Edge on a computer with an adapter on a serial link",
+      "verdict": "accept",
+      "why": "Either role runs on a computer. A serial link carries the UART settings Serial_adapter reads.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"host": "pi-north.local", "name": "S", "board": "computer", "firmware": null,
+                          "adapter": {"mac": "4a274ae0", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                                      "link": "serial", "uartid": 1, "baud": 115200, "tx": 43, "rx": 44}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "an entry key nobody knows",
+      "verdict": "refuse",
+      "why": "A key the toolkit does not know is refused, never dropped: a dropped key is a setting that silently never reaches the board.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null, "colour": "red"}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "an rf on the Hub's entry",
+      "verdict": "refuse",
+      "why": "A Hub retunes to each Edge in turn; its starting point is the plan's default rf.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "rf": {"sf": 9, "freq": 868, "bandwidth": 125}}}
+    },
+    {
+      "name": "an Edge's rf that leaves out the bandwidth",
+      "verdict": "refuse",
+      "why": "A link's rf states all three values, so nothing is taken from the default without saying so.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "rf": {"sf": 11, "freq": 868}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "spreading factor 13",
+      "verdict": "refuse",
+      "why": "A LoRa radio runs spreading factors 7 to 12 in the explicit-header mode AlLoRa uses.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "rf": {"sf": 13, "freq": 868, "bandwidth": 125}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a default rf whose frequency is not a number",
+      "verdict": "refuse",
+      "why": "The default is a link setting like any other, and a frequency is a positive number of MHz.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": "868", "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a data_source on the Hub",
+      "verdict": "refuse",
+      "why": "What a Hub serves each Edge is set per Edge in its roster, and a plan does not name it yet.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_source": {"kind": "disk"}}}
+    },
+    {
+      "name": "a data_sink on an Edge",
+      "verdict": "refuse",
+      "why": "An Edge's sink is where downlink lands, and a plan does not name downlink yet.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null,
+                          "data_sink": {"kind": "disk"}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a sink kind the node program does not build",
+      "verdict": "refuse",
+      "why": "The board stops at boot on an unknown kind, so the plan stops first.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "kafka"}}}
+    },
+    {
+      "name": "a sink key its kind does not take",
+      "verdict": "refuse",
+      "why": "A typo such as hosts must not fall back to localhost without a word.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "mqtt", "hosts": "broker.local"}}}
+    },
+    {
+      "name": "a secret in a sink",
+      "verdict": "refuse",
+      "why": "A plan never carries a secret: it is shown on screen and downloaded. The token is written on the box.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "http", "url": "https://example.org/in", "token": "abc"}}}
+    },
+    {
+      "name": "the result path inside the sink",
+      "verdict": "refuse",
+      "why": "result_path is spelled at the top of the Hub's config, and the board refuses it inside the block.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "disk", "result_path": "Results"}}}
+    },
+    {
+      "name": "an http sink with no url",
+      "verdict": "refuse",
+      "why": "A url has no default.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null,
+                       "data_sink": {"kind": "http", "timeout": 10}}}
+    },
+    {
+      "name": "a computer with a radio and an adapter",
+      "verdict": "refuse",
+      "why": "Exactly one of a radio of its own or an adapter: both is refused.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "radio": "sx127x", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "a computer with neither a radio nor an adapter",
+      "verdict": "refuse",
+      "why": "A computer has no LoRa radio, so with no adapter it cannot reach the air.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null}}
+    },
+    {
+      "name": "a computer bound by a MAC",
+      "verdict": "refuse",
+      "why": "A hosted board is bound by host. A MAC names a flashed board on a serial port.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "a flashed board bound by a host",
+      "verdict": "refuse",
+      "why": "A flashed board is bound by its MAC, which is what the bench reads off it.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": null, "host": "edge.local", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "a computer with a firmware image",
+      "verdict": "refuse",
+      "why": "A hosted board gets files and a service, never a firmware image.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": "firmware/t3s3.bin",
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "an adapter on a flashed board",
+      "verdict": "refuse",
+      "why": "A flashed board carries its own radio. An adapter is how a computer, which has none, reaches the air.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "firmware": null,
+                          "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "usb"}}],
+               "hub": {"mac": "9eeff0e0", "name": null, "board": "t3s3", "radio": "sx127x", "firmware": null}}
+    },
+    {
+      "name": "an adapter that is itself a computer",
+      "verdict": "refuse",
+      "why": "An adapter is a flashed board with a radio.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "computer", "radio": "sx127x", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "an adapter whose board cannot carry its radio",
+      "verdict": "refuse",
+      "why": "The adapter's board and radio are checked as a pair, like any node's.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "lopy4", "firmware": null, "link": "usb"}}}
+    },
+    {
+      "name": "a link the library has no adapter for",
+      "verdict": "refuse",
+      "why": "The links are the library's adapters, read from one table. A value not in it is refused, never guessed.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "bluetooth"}}}
+    },
+    {
+      "name": "a Wi-Fi setting on a serial link",
+      "verdict": "refuse",
+      "why": "Each link takes the settings its adapter reads, and no others.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "serial", "ssid": "lab"}}}
+    },
+    {
+      "name": "a Wi-Fi password in the plan",
+      "verdict": "refuse",
+      "why": "The adapter board reads its password from its own config, written on the board, never from a plan.",
+      "plan": {"version": 1, "mode": "scratch", "fleet": "sample", "posture": "secure", "session_id": null,
+               "rf": {"sf": 7, "freq": 868, "bandwidth": 125},
+               "edges": [{"mac": "9eeff0dc", "name": "S", "board": "t3s3", "radio": "sx1262", "firmware": null}],
+               "hub": {"host": null, "name": "G", "board": "computer", "firmware": null,
+                       "adapter": {"mac": null, "board": "t3s3", "radio": "sx127x", "firmware": null, "link": "wifi", "ssid": "lab", "psw": "hunter2"}}}
+    }
+  ]
+}

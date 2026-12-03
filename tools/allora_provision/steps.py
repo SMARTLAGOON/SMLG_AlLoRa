@@ -455,10 +455,15 @@ def provision_hub(board, fleet, result, posture="secure", firmware=None, name=No
     # The MAC is recorded alongside the port because it is the half that survives: a later run
     # extending this deployment has to know which board on the desk is this fleet's Hub, and
     # the port it answered on today says nothing about that tomorrow.
+    # The setting the Hub starts on, which is the deployment's default: with RF per link the
+    # Edges may disagree, so a later run extending this fleet reads its default from here.
     entry = fleet.register(name=config["name"], role="hub", device_id=device_id,
                            posture=posture, port=board.port, mac=mac, radio=radio,
                            board=board_model, on_site_root=on_site_root,
-                           on_notice=result.warn)
+                           on_notice=result.warn,
+                           connector={k: config["connector"][k]
+                                      for k in ("freq", "sf", "bandwidth", "coding_rate",
+                                                "tx_power")})
     result.step("registered", "{} in {}".format(entry["name"], fleet.registry_path))
 
     # Not restarted here, for the reason given at the end of `provision_edge`.

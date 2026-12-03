@@ -12,7 +12,8 @@ from tools.allora_provision import plan as plan_module
 from tools.allora_provision import setup as setup_module
 from tools.allora_provision.board import Board, BoardError, Runner, discover_boards
 from tools.allora_provision.fleet import Fleet
-from tools.allora_provision.node_config import BOARDS, DEFAULT_BOARD, DEFAULT_RF, POSTURES
+from tools.allora_provision.node_config import (BOARDS, DEFAULT_BOARD, DEFAULT_RF, POSTURES,
+                                                board_row)
 from tools.allora_provision.result import FAILED, OK, Result, SKIPPED
 from tools.allora_provision.steps import (
     RADIOS, provision_edge, provision_hub, start_programs, verify_pair)
@@ -56,7 +57,10 @@ def _add_node(parser):
     _add_radio(parser)
     parser.add_argument("--port", help="the serial port the board answers on; discovered if "
                                        "exactly one board is present")
-    parser.add_argument("--board", default=DEFAULT_BOARD, choices=sorted(BOARDS),
+    # Only flashed boards: these commands flash a board on a serial port, which a computer is not.
+    parser.add_argument("--board", default=DEFAULT_BOARD,
+                        choices=sorted(b for b in BOARDS
+                                       if board_row(b)["provisioning"] == "flashed"),
                         dest="board_model",
                         help="what the radio is soldered to, which is what says where it is "
                              "wired (default: {})".format(DEFAULT_BOARD))
@@ -383,8 +387,9 @@ def cmd_apply(args, result, runner=None, sleep=None, **_):
     # Any node naming an image is enough to need the flashing tool, since the run stops at the
     # first phase that cannot find it and a mixed pair routinely flashes one board and not the
     # other.
-    args.firmware = next((e["firmware"] for e in [doc["hub"]] + doc["edges"] if e["firmware"]),
-                         None)
+    # Read with .get: a node on a computer takes no firmware and may leave the key out.
+    args.firmware = next((e["firmware"] for e in [doc["hub"]] + doc["edges"]
+                          if e.get("firmware")), None)
     preflight(args, result, runner=runner)
     return setup_module.apply(doc, result, runner=runner, sleep=sleep)
 

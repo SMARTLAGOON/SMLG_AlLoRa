@@ -73,6 +73,16 @@ BOARD_TABLE = {
                        "gpio": 34},
         },
     },
+    # Any machine running the Python library: a Raspberry Pi, a RAK gateway, a laptop. Nothing
+    # the toolkit does depends on which one, so it is one row. It has no LoRa radio, and reaches
+    # the air through an adapter board that a plan names beside it. A modem wired straight to a
+    # computer (an E5 on USB) is real and has no row yet, because none is on the desk.
+    "computer": {
+        "provisioning": "hosted",
+        "has": (),
+        "hosts": (),
+        "pins": {},
+    },
 }
 
 # One wiring row can serve two products. The E-Paper variant wires its radio identically to the
@@ -120,6 +130,11 @@ def check_pair(board, radio):
     so, because the missing thing is a measurement somebody can go and take.
     """
     row = board_row(board)
+    if radio not in radios_for(board) and not row["has"]:
+        raise ValueError(
+            "a {} has no LoRa radio of its own. It reaches the air through an adapter board, "
+            "such as a T3-S3 on USB, which a plan names in the node's adapter block.".format(
+                board))
     if radio not in radios_for(board):
         raise ValueError(
             "a {} does not carry an {}. That board comes with {} soldered in{}, and a bare "
