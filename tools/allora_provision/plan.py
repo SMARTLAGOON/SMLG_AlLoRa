@@ -1,16 +1,8 @@
-"""The plan: a file that says what a provisioning run will do, written before anything runs.
+"""The plan: what a provisioning run will do, written before anything runs, by `setup` or anyone.
 
-`setup` writes one and applies it; `apply` runs one written by anyone, the website included.
-A flashed board is named by MAC, not by port, which changes on every reset; a computer running
-the library is named by `host`. A node can be planned before its board exists, with neither;
-`apply` refuses it then.
-
-Radio settings are per link. The plan's `rf` is the deployment's default, the Hub starts on it,
-and an Edge whose link differs carries its own `rf`. A Hub's entry carries none: it retunes to
-each Edge in turn.
-
-`tests/plan_samples/cases.json` holds sample plans with the verdict this module gives each one,
-for any other program that writes plans (the control website) to check itself against.
+A flashed board is named by MAC (a port changes on every reset), a computer by `host`; with neither
+a node is unbound and `apply` refuses it. `rf` is the deployment default, an Edge whose link differs
+carries its own, a Hub's none. `tests/plan_samples/cases.json` holds verdicts the website checks.
 """
 import importlib.util
 import json
@@ -471,7 +463,7 @@ def _validate_adapter(adapter, where):
     if not isinstance(adapter, dict):
         raise ValueError("{} is not a block; it names a board, a radio and a link.".format(where))
     link = adapter.get("link")
-    if link not in LINKS:
+    if not isinstance(link, str) or link not in LINKS:
         raise ValueError(
             "{} names link {}, and the library has an adapter for {}. A new medium is a new "
             "adapter in the library first.".format(

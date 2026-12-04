@@ -155,6 +155,15 @@ def test_an_adapter_cannot_be_the_board_an_edge_already_is():
     assert "named twice" in str(raised.value)
 
 
+@pytest.mark.parametrize("link", [["usb"], {"kind": "usb"}])
+def test_an_adapter_link_that_is_not_a_name_is_refused_not_a_crash(link):
+    doc = _bench_plan()
+    doc["hub"] = _computer("pi.local")
+    doc["hub"]["adapter"]["link"] = link
+    with pytest.raises(ValueError, match="names link"):
+        plan_module.validate(doc)
+
+
 def test_two_nodes_on_one_computer_are_refused():
     doc = _bench_plan()
     doc["hub"] = _computer("pi.local")
