@@ -42,8 +42,13 @@ class FakeE5Port:
     heard (bytes, rssi, snr); `sent` collects what the modem was asked to transmit.
     """
 
-    def __init__(self, mute=False):
+    def __init__(self, mute=False, deaf_after_reset=0):
         self.mute = mute
+        # A real modem (firmware 4.0.11, bench 2026-12-17) hears nothing for about a second
+        # after AT+RESET: the commands it is sent then are lost. Modelled as a count of lost
+        # commands, since the tests do not wait in real time.
+        self.deaf_after_reset = deaf_after_reset
+        self._deaf = 0
         self.commands = []
         self.reconfigured = []
         self.sent = []
@@ -57,7 +62,9 @@ class FakeE5Port:
         for line in data.decode().split("\r\n"):
             if line:
                 self.commands.append(line)
-                if not self.mute:
+                if self._deaf:
+                    self._deaf -= 1
+                elif not self.mute:
                     self._answer(line)
         return len(data)
 
@@ -80,12 +87,16 @@ class FakeE5Port:
         self._rx += (text + "\r\n").encode()
 
     def _answer(self, cmd):
-        if cmd.startswith("AT+UART=BR,"):
-            self._say("+UART=BR, " + cmd.split(",", 1)[1].strip())
+        if cmd == "AT":
+            self._say("+AT: OK")
+        elif cmd.startswith("AT+UART=BR,"):
+            # The reply as the real modem writes it (bench 2026-12-17), not "+UART=BR".
+            self._say("+UART: BR, " + cmd.split(",", 1)[1].strip())
         elif cmd.startswith("AT+UART=TIMEOUT,"):
             self._say("+UART: TIMEOUT, " + cmd.split(",", 1)[1].strip())
         elif cmd == "AT+RESET":
             self._say("+RESET: OK")
+            self._deaf = self.deaf_after_reset
         elif cmd == "AT+MODE=TEST":
             self._say("+MODE: TEST")
         elif cmd == "AT+ID":
@@ -130,7 +141,7 @@ CONFIG = {
 
 @pytest.fixture(autouse=True)
 def _no_waiting(monkeypatch):
-    """The module's real waits (a second after reset) would make every test slow."""
+    """The module's idle sleeps between polls would make every test slow."""
     monkeypatch.setattr(e5_module, "sleep_ms", lambda ms: None)
 
 
@@ -145,7 +156,8 @@ def _connector(port, **overrides):
 def test_it_configures_in_the_order_the_modem_needs():
     port = FakeE5Port()
     _connector(port)
-    order = [c.split("=")[0] if "=" in c else c for c in port.commands]
+    # A bare AT is only the connector asking whether the modem is up again after the reset.
+    order = [c.split("=")[0] if "=" in c else c for c in port.commands if c != "AT"]
     assert order[:5] == ["AT+UART", "AT+RESET", "AT+UART", "AT+MODE", "AT+ID"]
     assert port.commands[0] == "AT+UART=BR,230400"
     # The new rate takes effect only after the reset, so the port follows it after the reset.
@@ -223,6 +235,17 @@ def test_a_modem_that_never_answers_stops_config_instead_of_looking_ready(monkey
                         lambda self, exp, t, response=b"": real_wait(self, exp, 5, response))
     with pytest.raises(RuntimeError, match="test mode"):
         _connector(port)
+
+
+def test_a_modem_still_starting_after_its_reset_is_waited_for_not_talked_over():
+    # On the bench a real E5 lost the two commands sent in the first second after AT+RESET,
+    # so a node starting from the modem's power-on rate stopped with "did not enter test mode"
+    # three times out of three, while the same modem answered every command a moment later.
+    port = FakeE5Port(deaf_after_reset=3)
+    _connector(port)
+    after_reset = port.commands[port.commands.index("AT+RESET") + 1:]
+    assert "AT+MODE=TEST" in after_reset
+    assert after_reset.index("AT+UART=TIMEOUT,0") > 2  # sent only once the modem answered
 
 
 def test_a_modem_that_refuses_the_radio_settings_stops_config(monkeypatch):

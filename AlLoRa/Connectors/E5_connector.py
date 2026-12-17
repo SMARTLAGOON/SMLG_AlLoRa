@@ -94,7 +94,11 @@ class E5_connector(Connector):
     # The modem talks at 9600 after power-on (Seeed's AT specification, "UART"), and a new rate
     # takes effect only after a reset.
     POWER_ON_BAUDRATE = 9600
-    RESET_WAIT_MS = 1000
+    # After AT+RESET the modem hears nothing for about a second, and a command sent then is
+    # lost (firmware 4.0.11 on the bench: a fixed one-second wait lost the next two commands
+    # every time). So the connector asks until it answers, giving up after this long.
+    RESET_READY_MS = 5000
+    READY_PROBE_MS = 200
 
     def __init__(self, open_port=None):
         super().__init__()
@@ -117,10 +121,10 @@ class E5_connector(Connector):
         self.net = p.get("net", "ON")
 
         self.port = self._open_port(p, self.POWER_ON_BAUDRATE)
-        self._command("AT+UART=BR,{}".format(self.baudrate), b"+UART=BR", 500)
+        self._command("AT+UART=BR,{}".format(self.baudrate), b"+UART: BR", 500)
         self._command("AT+RESET", b"+RESET", 1000)
-        sleep_ms(self.RESET_WAIT_MS)
         self.port.reconfigure(baudrate=self.baudrate)
+        self._wait_until_up()
         self._command("AT+UART=TIMEOUT,0", b"+UART: TIMEOUT", 500)
         if not self._command("AT+MODE=TEST", b"+MODE: TEST", 2000)[0]:
             raise RuntimeError(
@@ -156,6 +160,14 @@ class E5_connector(Connector):
             else:
                 sleep_ms(1)
         return False, response
+
+    def _wait_until_up(self):
+        # A silent modem is not an error here: the test-mode command that follows is the one
+        # that refuses to report ready.
+        start = current_time_ms()
+        while ticks_diff(current_time_ms(), start) < self.RESET_READY_MS:
+            if self._command("AT", b"+AT: OK", self.READY_PROBE_MS)[0]:
+                return
 
     def _command(self, cmd, expected, timeout_ms):
         self.port.write((cmd + "\r\n").encode())
