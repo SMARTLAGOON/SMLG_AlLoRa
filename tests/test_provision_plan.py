@@ -412,6 +412,33 @@ def test_apply_says_which_board_is_missing_rather_than_provisioning_half_a_pair(
     assert wire.on(EDGE_PORT, "AlLoRa.json") is None, "no board should have been touched"
 
 
+def test_apply_never_resets_a_port_no_board_answered_on(tmp_path, monkeypatch):
+    """A port that answers no REPL may be a board with no MicroPython, or any other USB serial
+    device: asking its ROM loader resets whatever is there. `setup` asks before doing that;
+    `apply` has nobody to ask, so it never does, and a plan naming a board it cannot see is
+    refused as missing."""
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    first = tmp_path / "fleet"
+    _setup(_FIRST_RUN, first, FakeWire())
+
+    class QuietThird(FakeWire):
+        def run(self, argv, timeout=120, capture=True):
+            if THIRD_PORT in " ".join(argv):
+                self.calls.append(list(argv))
+                return 1, "", "could not enter raw repl"
+            return FakeWire.run(self, argv, timeout=timeout, capture=capture)
+
+    # The Hub is unplugged, and something else that is no board sits on another port.
+    _ports(monkeypatch, EDGE_PORT, THIRD_PORT)
+    wire = QuietThird(ports=(EDGE_PORT,))
+    code, tail = _run((), wire, ["apply", str(first / "plan.json"),
+                                 "--fleet", str(tmp_path / "again")])
+
+    assert code != 0
+    assert MACS[HUB_PORT] in tail
+    assert [a for a in wire.calls if THIRD_PORT in a and a[0].startswith("esptool")] == []
+
+
 def test_apply_carries_the_run_back_as_json(tmp_path, monkeypatch, capsys):
     _ports(monkeypatch, EDGE_PORT, HUB_PORT)
     first = tmp_path / "fleet"

@@ -1,5 +1,19 @@
 # AlLoRa firmware
 
+**Looking for the `.bin` to flash?** It is not in this folder, nor in the repository's zip. The
+release carries one image per target under **Assets** on the
+[latest release](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases/latest):
+
+| Target | File |
+|---|---|
+| LilyGo T3S3 with an SX1276 | `AlLoRa-t3s3-sx127x-firmware.bin` |
+| LilyGo T3S3 with an SX1262 | `AlLoRa-t3s3-sx1262-firmware.bin` |
+
+The setup wizard (`tools/provision.py setup`) looks in this folder for an image, offers to
+download it from the latest release if it is not here, and flashes it, including onto a board
+that does not run MicroPython yet (it asks before looking for one, since looking resets the
+port). To flash by hand, download the one for your board.
+
 A board runs AlLoRa on MicroPython with the library built into the firmware, so `import AlLoRa`
 works on the device with nothing copied onto it. To put a release's firmware on a board, see
 [`T3S3/README.md`](T3S3/README.md). This page is about how that firmware is built.

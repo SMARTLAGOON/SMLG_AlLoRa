@@ -1,8 +1,9 @@
 # Flashing AlLoRa on a LilyGo T3S3
 
-AlLoRa runs on MicroPython, with the library built into the firmware. Each release carries one
-firmware file per radio. Download the one for your board from the latest release on the
-[Releases page](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases):
+AlLoRa runs on MicroPython, with the library built into the firmware. The latest release carries
+one firmware file per radio, under **Assets**; the repository and its zip do not hold it. Download
+the one for your board from the
+[latest release](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases/latest):
 
 | Your T3S3 has | Download |
 |---|---|
@@ -11,9 +12,15 @@ firmware file per radio. Download the one for your board from the latest release
 
 Both are built by CI from [`../targets`](../targets) when a release is published.
 
-### 1. Put the board in boot mode
+The setup wizard does all of this for you, on a new board too: `python3 tools/provision.py setup`
+from the repository's root (see the [Quick start](../../README.md#quick-start)). The steps below
+are the same thing by hand.
 
-Hold the **BOOT** button while you plug the board in, then release it.
+### 1. Put the board in boot mode, if esptool cannot reach it
+
+`esptool` usually resets the board into boot mode by itself. If the commands in step 3 say they
+cannot connect, hold the **BOOT** button while you plug the board in, release it, and run them
+again.
 
 ### 2. Find the board's port
 

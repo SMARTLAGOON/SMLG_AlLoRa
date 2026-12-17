@@ -2,7 +2,8 @@
 
 Everything the T3S3 makes painful is a native-USB consequence, and each one is a rule the
 wizard has to encode rather than a note somebody has to remember: use `mpremote` and never
-`ampy`; enter download mode over the wire because `esptool`'s auto-reset does not work; keep
+`ampy`; ask MicroPython into download mode when it runs, and reach the ROM loader through
+`esptool`'s own reset when it does not; keep
 the board in the loader between erase and write; expect the REPL to be unreachable straight
 after a flash because the port re-enumerates.
 

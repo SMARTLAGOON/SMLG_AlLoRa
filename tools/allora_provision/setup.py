@@ -8,8 +8,10 @@ import os
 import sys
 
 from AlLoRa.Digital_Endpoint import label_for_config
+from tools.allora_provision import board as board_module
 from tools.allora_provision import doctor as doctor_module
 from tools.allora_provision import plan as plan_module
+from tools.allora_provision import release as release_module
 from tools.allora_provision.board import Board, BoardError, discover_boards
 from tools.allora_provision.fleet import Fleet
 from tools.allora_provision.node_config import (BOARD_ALIASES, BOARD_TABLE, DEFAULT_BOARD,
@@ -17,7 +19,8 @@ from tools.allora_provision.node_config import (BOARD_ALIASES, BOARD_TABLE, DEFA
                                                 DEFAULT_RESULT_PATH, DEFAULT_RF, POSTURES,
                                                 check_pair, radios_for)
 from tools.allora_provision.result import OK, SKIPPED
-from tools.allora_provision.steps import (PAYLOAD_LEN, provision_edge, provision_hub,
+from tools.allora_provision.steps import (ERASED_WARNING, PAYLOAD_LEN, provision_edge,
+                                          provision_hub,
                                            start_programs, update_hub_roster, verify_pair)
 
 # How every command the wizard prints is typed. There is no installed `provision` command.
@@ -26,6 +29,7 @@ CLI = "python3 tools/provision.py"
 # Where a build lands. Searched rather than named so the operator never types a path that
 # changes with every CI run.
 FIRMWARE_DIR = "firmware"
+_RELEASES_PAGE = "https://github.com/{}/releases/latest".format(release_module.REPO)
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -236,15 +240,36 @@ def ask_hardware(prompt, board, default=None):
     return prompt.choose("What is {}?".format(_label(board)), labels, default=index)
 
 
-def look_for_boards(runner=None):
+def look_for_boards(runner=None, search=None, found=None):
     """Every board answering right now, with the MAC that says which one it is.
 
     Reading a MAC stops the board's program, so whoever calls this owes each board a restart:
     `restart_the_rest` pays it for every board a plan did not take over.
+
+    A port that answered no REPL may hold a board without MicroPython (out of the box, or
+    carrying another program), which its ROM loader would name. Asking the loader resets
+    whatever is on the port, and other USB serial devices answer to the same names, so it is
+    done only when `search(quiet_ports, answered)` says yes. Without `search` it never is.
+
+    `found`, when given, is the list the boards are added to, as each is read: the search
+    question comes after the reads, so a caller that restarts boards in a `finally` still sees
+    every board stopped so far if the operator walks away there.
     """
-    boards = []
+    boards = found if found is not None else []
     for port in discover_boards(runner=runner):
         boards.append({"port": port, "mac": Board(port, runner=runner).mac()})
+    answered = set(board["port"] for board in boards)
+    # Through the module, as `discover_boards` reads it, so both see the same ports.
+    quiet = [port for port in board_module.candidate_ports() if port not in answered]
+    if not quiet or search is None or not search(quiet, len(boards)):
+        return boards
+    # A port that answers neither is kept, so the refusal can say where BOOT is held.
+    for port in quiet:
+        mac = Board(port, runner=runner).loader_mac()
+        if mac:
+            boards.append({"port": port, "mac": mac, "blank": True})
+        else:
+            boards.append({"port": port, "mac": None, "silent": True})
     return boards
 
 
@@ -256,12 +281,18 @@ def restart_the_rest(boards, owned, result, runner=None):
     restarted here: `run_plan` starts the ones it finished and leaves stopped the ones it may
     have left half written.
     """
+    # A board with no MicroPython was reset back into its own program by the question that
+    # found it, and a silent port was never a board this run could start.
     start_programs([Board(board["port"], runner=runner) for board in boards
-                    if board["mac"] is None or board["mac"] not in owned], result)
+                    if not (board.get("blank") or board.get("silent"))
+                    and (board["mac"] is None or board["mac"] not in owned)], result)
 
 
 def _label(board):
-    return "{}  on {}".format(board["mac"] or "MAC unknown", board["port"])
+    return "{}  on {}{}".format(board["mac"] or "MAC unknown", board["port"],
+                                "  (no AlLoRa firmware yet, so it will be flashed; {})".format(
+                                    ERASED_WARNING)
+                                if board.get("blank") else "")
 
 
 def _find(boards, mac):
@@ -532,40 +563,103 @@ def ask_each_board(prompt, chosen, first):
     return hardware
 
 
-def ask_firmware(prompt, images, hardware, extending):
+def _ask_flashing(prompt, blank):
+    """Whether to flash the boards that run MicroPython. Not asked when every board is blank:
+    those are flashed whatever the answer, so the question would be about nothing."""
+    if all(blank):
+        return False
+    if any(blank):
+        prompt.bullet("a board with no AlLoRa firmware is flashed whatever you answer next. "
+                      "The question is about the others.")
+    # Keeping is the default even with a build on disk. A flash erases the board, its identity
+    # with it, so it is something the operator picks rather than something Enter does.
+    return prompt.choose(
+        "Flash firmware, or keep what the boards run?",
+        [(True, "flash each board with its newest build  (one missing here can be downloaded "
+                "from the latest release)"),
+         (False, "keep what the boards are running  (no flash, nothing erased)")],
+        default=1)
+
+
+def ask_firmware(prompt, images, hardware, extending, blank=None):
     """Whether to flash, and then which image each board gets. Returns that lookup.
 
     One question, and then an image per board rather than a path per run. A board is flashed
     with the build for its own target or with nothing: offering one image for the whole run is
     how a mixed pair gets the wrong radio's firmware with every step reporting success.
+
+    `blank` runs beside `hardware`, True for a board that runs no MicroPython. That board is
+    flashed whatever the answer, and a run with no image for it stops here: keeping what it
+    runs would write a config and a program to a board that cannot read them.
     """
-    # Keeping is the default even with a build on disk. A flash erases the board, its identity
-    # with it, so it is something the operator picks rather than something Enter does.
-    flashing = prompt.choose(
-        "Flash firmware, or keep what the boards run?",
-        [(True, "flash the newest build on this machine for each board"),
-         (False, "keep what the boards are running  (no flash, nothing erased)")],
-        default=1)
+    blank = list(blank or [False] * len(hardware))
+    flashing = _ask_flashing(prompt, blank)
 
-    def firmware_for(pair):
-        return image_for(target_of(*pair), images) if flashing else None
+    def firmware_for(pair, is_blank=False):
+        return image_for(target_of(*pair), images) if flashing or is_blank else None
 
-    if not flashing:
+    flashed = [(pair, is_blank) for pair, is_blank in zip(hardware, blank)
+               if flashing or is_blank]
+    if not flashed:
         return firmware_for
-    prompt.bullet("a flash erases the board. A secure or control node comes back with a new "
-                  "device_id, which the fleet registers, and any old key is kept in the fleet's "
-                  "backups folder. Each board takes a couple of minutes.")
-    if extending:
+    if flashing:
+        prompt.bullet("a flash erases the board. A secure or control node comes back with a "
+                      "new device_id, which the fleet registers, and any old key is kept in "
+                      "the fleet's backups folder. Each board takes a couple of minutes.")
+    if extending and flashing:
         prompt.bullet("only the Edges above are flashed. The Hub is not: extending it changes "
                       "one row in its roster and nothing else.")
+    # Rebinding `images` is what `firmware_for` reads: it looks the name up when it is called.
+    missing = sorted({target_of(*pair) for pair, is_blank in flashed
+                      if firmware_for(pair, is_blank) is None})
+    if missing:
+        images = offer_downloads(prompt, missing) + list(images)
     # Said at the moment it becomes true, rather than left to be noticed in the summary. A
     # target with no build on this machine is the ordinary state for the second radio of a
     # mixed pair, and that board is about to be provisioned without being flashed.
-    for pair in hardware:
-        if firmware_for(pair) is None:
-            prompt.bullet("no {} build on this machine, so that board keeps what it runs. Its "
-                          "config is still written.".format(target_of(*pair)))
+    for pair, is_blank in flashed:
+        if firmware_for(pair, is_blank) is not None:
+            continue
+        if is_blank:
+            raise BoardError(
+                "a board here has no AlLoRa firmware, and there is no {} image to give it. "
+                "Nothing was changed. Download it under Assets on {}, put it under firmware/, "
+                "and run this again.".format(target_of(*pair), _RELEASES_PAGE))
+        prompt.bullet("no {} build on this machine, so that board keeps what it runs. Its "
+                      "config is still written.".format(target_of(*pair)))
     return firmware_for
+
+
+def offer_downloads(prompt, targets, root=None):
+    """Offer each missing target's image from the latest release. Returns the paths fetched.
+
+    The images are not in the repository, so on a first run this is where the firmware comes
+    from. Asked per image, because a download is a network fetch somebody may not want. A
+    machine that cannot reach GitHub gets one line and keeps today's behaviour: that board
+    keeps what it runs.
+    """
+    try:
+        latest = release_module.latest_release()
+    except release_module.ReleaseError as e:
+        prompt.bullet("{}. Download the image under Assets on {} and put it under "
+                      "firmware/.".format(e, _RELEASES_PAGE))
+        return []
+    tag = latest.get("tag_name", "latest")
+    folder = os.path.join(root or _REPO_ROOT, FIRMWARE_DIR, "_dl_release-" + tag)
+    fetched = []
+    for target in targets:
+        asset = release_module.find_asset(latest, target)
+        if asset is None:
+            prompt.bullet("release {} carries no {} image.".format(tag, target))
+            continue
+        if not prompt.yes("Download {} from release {} ({:.1f} MB)?".format(
+                asset["name"], tag, asset.get("size", 0) / 1e6)):
+            continue
+        try:
+            fetched.append(release_module.download(asset, folder))
+        except release_module.ReleaseError as e:
+            prompt.bullet("{}.".format(e))
+    return fetched
 
 
 def ask_rf(prompt, known, extending):
@@ -600,17 +694,22 @@ def ask_plan(prompt, boards, images, fleet_path, mode="scratch", entries=()):
     hub_hardware = _registered_hardware(entries, "hub") if extending else \
         ask_hardware(prompt, hub, default=edge_hardware[-1])
 
-    firmware_for = ask_firmware(prompt, images, edge_hardware + [hub_hardware], extending)
+    # An extend never flashes the Hub, and its Hub answered a REPL to be found as registered.
+    blank = [bool(board.get("blank")) for board in chosen] + \
+        [bool(hub.get("blank")) and not extending]
+    firmware_for = ask_firmware(prompt, images, edge_hardware + [hub_hardware], extending,
+                                blank=blank)
     rf = ask_rf(prompt, known, extending)
 
     return plan_module.build(
         mode=mode, fleet=fleet_path, posture=posture, rf=rf,
         edges=[{"mac": board["mac"], "name": name, "board": hardware[0],
-                "radio": hardware[1], "firmware": firmware_for(hardware)}
-               for board, name, hardware in zip(chosen, names, edge_hardware)],
+                "radio": hardware[1], "firmware": firmware_for(hardware, is_blank)}
+               for board, name, hardware, is_blank in zip(chosen, names, edge_hardware,
+                                                          blank)],
         hub={"mac": hub["mac"], "name": None, "board": hub_hardware[0],
              "radio": hub_hardware[1],
-             "firmware": None if extending else firmware_for(hub_hardware)})
+             "firmware": None if extending else firmware_for(hub_hardware, blank[-1])})
 
 
 def _hardware_line(entry):
@@ -885,6 +984,39 @@ def _ask_fresh_fleet(prompt, taken):
         return path
 
 
+def _refuse_registered_without_repl(boards, entries):
+    """Refuse, at the desk, a board this fleet registered that answered only its ROM loader.
+
+    It holds a key the Hub knows it by, and a program that stopped answering the REPL looks,
+    from here, exactly like a board out of the box: flashed as one, that key is erased
+    unsaved. A registered Hub in that state also has no REPL to take a new roster. Asked
+    after "Proceed?", the operator loses every answer given to get there.
+    """
+    for board in boards:
+        if not board.get("blank"):
+            continue
+        known = [e for e in entries if e.get("mac") == board["mac"]]
+        if known:
+            raise BoardError(
+                "the board on {} ({}) answers no MicroPython REPL, but this fleet registered "
+                "it as {}, so it holds an identity the Hub knows it by. Nothing was changed. "
+                "Get its REPL back (unplug it and plug it in again) and run this again.".format(
+                    board["port"], board["mac"], known[-1].get("name", "?")))
+
+
+def _ask_search(prompt, quiet, answered):
+    """Whether to look for a board without MicroPython on the ports that answered no REPL.
+
+    Yes by default when fewer than two boards answered, since a deployment needs two and the
+    missing one is most likely new. No by default otherwise: the desk already holds a pair, and
+    the search resets whatever is on those ports, a stray USB device included.
+    """
+    prompt.bullet("no MicroPython answered on {}. A board out of the box, or one running "
+                  "another program, can still be found there, but looking resets whatever is "
+                  "plugged in on that port.".format(", ".join(quiet)))
+    return prompt.yes("Look for a new board there?", default=answered < 2)
+
+
 def _with_a_mac(prompt, boards):
     """The boards that can be named in a plan, refusing up front when that leaves too few.
 
@@ -892,7 +1024,7 @@ def _with_a_mac(prompt, boards):
     Found after "Proceed?", it is a run that fails with every answer already given.
     """
     named = [board for board in boards if board["mac"]]
-    unread = [board["port"] for board in boards if not board["mac"]]
+    unread = [board["port"] for board in boards if not board["mac"] and not board.get("silent")]
     if not unread:
         return named
     if len(named) < 2:
@@ -920,9 +1052,11 @@ def run(args, result, runner=None, sleep=None, ask=None, out=None):
     Fleet(args.fleet).refuse_if_git_would_commit_keys()
 
     prompt.say("\n  Looking for boards")
-    found = look_for_boards(runner=runner)
+    found = []
     owned = set()
     try:
+        look_for_boards(runner=runner, found=found,
+                        search=lambda quiet, answered: _ask_search(prompt, quiet, answered))
         return _converse_and_run(prompt, args, result, found, owned, runner, sleep)
     finally:
         restart_the_rest(found, owned, result, runner=runner)
@@ -932,20 +1066,28 @@ def _converse_and_run(prompt, args, result, found, owned, runner, sleep):
     """The questions, the plan and the run. `owned` is filled with the MACs the run takes over
     the moment it starts, so the caller restarts every other board it looked at."""
     for board in found:
-        prompt.bullet(_label(board))
+        if not board.get("silent"):
+            prompt.bullet(_label(board))
     boards = _with_a_mac(prompt, found)
     if len(boards) < 2:
         # Both ends are provisioned in one run because the Hub is registered against the
         # Edge's fingerprint: one board is half a deployment, and the half it is missing is
         # the half that would have to be typed in by hand later.
+        silent = [board["port"] for board in found if board.get("silent")]
         raise BoardError(
-            "found {} board(s) answering a MicroPython REPL, and a deployment needs two: an "
-            "Edge and a Hub. Plug both in and run this again. Other USB serial devices show "
-            "up under the same names, so only a port that answered is counted.".format(
-                len(boards)))
+            "found {} board(s), and a deployment needs two: an Edge and a Hub. Plug both in "
+            "and run this again. Other USB serial devices show up under the same names, so "
+            "only a port that answered is counted.{}".format(
+                len(boards),
+                " Nothing answered on {}: if that is a board, its program may have turned its "
+                "USB port off. Unplug it, hold BOOT while you plug it back in, release BOOT, "
+                "and run this again.".format(", ".join(silent)) if silent else ""))
 
     fleet_path = args.fleet
     entries = Fleet(fleet_path).entries()
+    # Before the mode question, and against the folder named, because "start a new one" swaps
+    # to an empty folder where this board would look new.
+    _refuse_registered_without_repl(boards, entries)
     mode = ask_mode(prompt, entries)
     if mode == "scratch" and entries:
         fleet_path = _ask_fresh_fleet(prompt, fleet_path)
@@ -983,6 +1125,15 @@ def _converse_and_run(prompt, args, result, found, owned, runner, sleep):
         # from there rather than starting the deployment again. Said here because the phase
         # that failed knows why it failed and not what surrounds it.
         prompt.say("")
+        unflashed = [b["port"] for b in boards
+                     if b.get("blank") and b["mac"] in plan_module.macs(plan)]
+        if unflashed:
+            # `apply` never searches a port that answers no REPL, so it cannot find these.
+            prompt.bullet("the nodes that were finished are recorded in {}. Fix what the step "
+                          "above says, then run `{} setup` again and extend that fleet: the "
+                          "board on {} may still have no MicroPython, and only `setup` looks "
+                          "for one.".format(fleet_path, CLI, ", ".join(unflashed)))
+            raise
         prompt.bullet("the nodes that were finished are recorded in {}. Fix what the step "
                       "above says, then run `{} apply {}`: it adds to that fleet "
                       "rather than starting a new one, and asks nothing.".format(

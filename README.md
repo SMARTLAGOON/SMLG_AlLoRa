@@ -27,7 +27,22 @@ Details of the protocol can be found in these articles:
 
 ## Quick start
 
-Plug in two T3S3 boards and run, from the root of this repository:
+You need two LilyGo T3S3 boards, each with its antenna on, and the AlLoRa firmware for their
+radio. The firmware is not in this repository or in its zip: it is attached to the release,
+under **Assets** on the [latest release](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases/latest).
+
+| Your T3S3 has | Download |
+|---|---|
+| an SX1276 radio | `AlLoRa-t3s3-sx127x-firmware.bin` |
+| an SX1262 radio | `AlLoRa-t3s3-sx1262-firmware.bin` |
+
+You do not have to flash a new board yourself. The wizard can find a board that does not run
+MicroPython yet and flash it with the file for its radio. It asks before looking, because looking
+resets whatever is plugged in on that port; with fewer than two boards answering, Enter says yes.
+It looks for the file under `firmware/` first, and if the file is not there it offers to download
+it from the latest release.
+
+Then plug in both boards and run, from the root of this repository:
 
 ```bash
 python3 tools/provision.py doctor --install   # installs mpremote and esptool if they are missing
@@ -39,12 +54,6 @@ posture: **open**, **secure**, or **control**, which is secure plus signed comma
 [Security](#-security)). It loads both boards, sends one real 1000-byte file to prove the link,
 and leaves both running. Its last lines say where to put a file on the Edge and where it lands on
 the Hub.
-
-Each board must already run MicroPython for the wizard to find it, so a new board needs one
-flash by hand first (step 2 of [Your first transfer](examples/Readme.md#your-first-transfer)).
-Put the AlLoRa firmware from the
-[Releases page](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases) under `firmware/`, and the
-wizard offers to flash it.
 
 What the wizard set up is written to `allora-fleet/`, in the folder you ran it from: the record of
 the deployment and, in the control posture, its signing key. Keep that folder, and keep it out of git.
@@ -78,7 +87,7 @@ Inside the repository, you will find the following folders:
 ```
 AlLoRa/          the library
 examples/        runnable examples, by node type and by board
-firmware/        MicroPython firmware and build targets for the supported boards
+firmware/        how the board firmware is built; the images themselves are on the Releases page
 tests/           the test suite (CPython)
 ```
 
@@ -487,7 +496,9 @@ Examples of AlLoRa with different types of devices and levels of complexity. Lea
 
 ## [Firmware](firmware)
 
-The MicroPython firmware and build targets for the supported boards. Start with
+How the MicroPython firmware for the supported boards is built. The images to flash are not here:
+download them under **Assets** on the
+[latest release](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases/latest). Start with
 [Setting up AlLoRa in LilyGo T3S3 devices](firmware/T3S3/).
 
 ## [Tests](tests)

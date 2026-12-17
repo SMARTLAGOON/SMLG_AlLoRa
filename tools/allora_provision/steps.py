@@ -19,6 +19,10 @@ _TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templa
 
 # The v3_hello payload, reused on purpose: what the wizard proves on a fresh deployment is the
 # transfer the bench has already run many times, not a new one nobody has seen fail.
+# Said of a board found only through its ROM loader, before it is flashed: a program that
+# stopped answering the REPL looks, from here, exactly like a board out of the box.
+ERASED_WARNING = "if it ran AlLoRa before, its identity is erased and its Hub loses it"
+
 PAYLOAD_NAME = "hello.bin"
 PAYLOAD_LEN = 1000
 
@@ -111,14 +115,46 @@ def back_up_identity(board, fleet, result, label, allow_identity_loss=False):
     return path
 
 
+def _reach(board, fleet, firmware, allow_identity_loss):
+    """The board's MAC, and whether it runs no MicroPython yet. Refuses a board it cannot use.
+
+    A board answering a REPL is the ordinary case. One that does not is asked through its ROM
+    loader, and is usable only to be flashed: the phase must have an image for it. A board
+    this fleet registered is refused even then, unless identity loss was allowed. It holds a
+    key the Hub knows it by, and a program that stopped answering the REPL looks, from here,
+    exactly like a board out of the box; flashing it as one would erase that key unsaved.
+    """
+    if board.alive():
+        return board.mac(), False
+    mac = board.loader_mac() if firmware else None
+    if not mac:
+        raise BoardError(
+            "nothing answers a MicroPython REPL on {}. Plug in one board at a time and confirm "
+            "which port it appeared on; other USB serial devices look the same from "
+            "here.".format(board.port))
+    known = [e for e in fleet.entries() if e.get("mac") == mac]
+    if known and not allow_identity_loss:
+        raise BoardError(
+            "the board on {} ({}) answers no MicroPython REPL, but this fleet registered it as "
+            "{}, so it holds an identity the Hub knows it by. Flashing it now would erase that "
+            "key without a backup. Get its REPL back (unplug it and plug it in again) and run "
+            "this again, or pass --allow-identity-loss if that identity is disposable.".format(
+                board.port, mac, known[-1].get("name", "?")))
+    return mac, True
+
+
 def flash(board, fleet, result, firmware, label, allow_identity_loss=False,
-          expected_mac=None, on_stall=None):
+          expected_mac=None, on_stall=None, blank=False):
     """Erase and write the firmware, having first saved what the erase would destroy.
 
     `on_stall(port)` is how a caller with a person at the keyboard offers the tap on RESET
     without the flash having to know whether there is one. Given none -- which is every
     non-interactive command, and the website -- the wait ends in the same refusal it always
     did.
+
+    `blank` is a board `_reach` found through its ROM loader: it runs no MicroPython, so there
+    is no identity to read and no MicroPython to ask into the loader. The erase's own reset
+    takes it there.
     """
     if not firmware:
         result.step("flash", "no firmware given, keeping what the board runs", status=SKIPPED)
@@ -126,7 +162,13 @@ def flash(board, fleet, result, firmware, label, allow_identity_loss=False,
     if not os.path.exists(firmware):
         raise BoardError("no firmware image at {}".format(firmware))
 
-    back_up_identity(board, fleet, result, label, allow_identity_loss=allow_identity_loss)
+    if blank:
+        # A board whose program stopped answering the REPL looks, from here, exactly like one
+        # out of the box, and the direct commands ask nothing: the warning is all it gets.
+        result.step("identity backup", "the board answers no MicroPython, so nothing could be "
+                    "read off it; {}".format(ERASED_WARNING), status=SKIPPED)
+    else:
+        back_up_identity(board, fleet, result, label, allow_identity_loss=allow_identity_loss)
 
     # Which board this is, asked while it can still be asked. The erase takes the filesystem
     # but not the MAC, so this is the one label that survives the flash and still means the
@@ -135,7 +177,8 @@ def flash(board, fleet, result, firmware, label, allow_identity_loss=False,
     if expected_mac is None:
         expected_mac = board.mac()
 
-    board.enter_bootloader()
+    if not blank:
+        board.enter_bootloader()
     board.flash(firmware)
     result.step("flash", os.path.basename(firmware))
 
@@ -286,13 +329,9 @@ def provision_edge(board, fleet, result, posture="secure", firmware=None, name=N
                    on_stall=None, board_model=DEFAULT_BOARD):
     """Phase 1. Leaves the board provisioned and its `device_id` registered in the fleet."""
     fleet.ensure()
-    if not board.alive():
-        raise BoardError(
-            "nothing answers a MicroPython REPL on {}. Plug in one board at a time and confirm "
-            "which port it appeared on; other USB serial devices look the same from "
-            "here.".format(board.port))
-    mac = board.mac()
-    result.step("port", "{} (MAC {})".format(board.port, mac or "unknown"))
+    mac, blank = _reach(board, fleet, firmware, allow_identity_loss)
+    result.step("port", "{} (MAC {}{})".format(board.port, mac or "unknown",
+                                               ", no MicroPython yet" if blank else ""))
     if posture == "open" and session_id is None and not mac:
         raise BoardError(
             "an open node is addressed by the last byte of its MAC, and the MAC of the board on "
@@ -308,7 +347,7 @@ def provision_edge(board, fleet, result, posture="secure", firmware=None, name=N
 
     label = "edge"
     flash(board, fleet, result, firmware, label, allow_identity_loss=allow_identity_loss,
-          expected_mac=mac, on_stall=on_stall)
+          expected_mac=mac, on_stall=on_stall, blank=blank)
     refuse_an_older_library(board, result)
 
     config_path = _stage(fleet, "edge", CONFIG_NAME, json.dumps(config, indent=2) + "\n")
@@ -386,12 +425,9 @@ def provision_hub(board, fleet, result, posture="secure", firmware=None, name=No
                   allow_identity_loss=False, on_stall=None, board_model=DEFAULT_BOARD):
     """Phase 2. Same discovery, same backup, same flash, plus the roster the Hub polls."""
     fleet.ensure()
-    if not board.alive():
-        raise BoardError(
-            "nothing answers a MicroPython REPL on {}. Plug in one board at a time and confirm "
-            "which port it appeared on.".format(board.port))
-    mac = board.mac()
-    result.step("port", "{} (MAC {})".format(board.port, mac or "unknown"))
+    mac, blank = _reach(board, fleet, firmware, allow_identity_loss)
+    result.step("port", "{} (MAC {}{})".format(board.port, mac or "unknown",
+                                               ", no MicroPython yet" if blank else ""))
 
     edges = [e for e in fleet.entries() if e.get("role") == "edge"]
     if posture != "open":
@@ -407,7 +443,7 @@ def provision_hub(board, fleet, result, posture="secure", firmware=None, name=No
                             board=board_model)
 
     flash(board, fleet, result, firmware, "hub", allow_identity_loss=allow_identity_loss,
-          expected_mac=mac, on_stall=on_stall)
+          expected_mac=mac, on_stall=on_stall, blank=blank)
     refuse_an_older_library(board, result)
 
     config_path = _stage(fleet, "hub", CONFIG_NAME, json.dumps(config, indent=2) + "\n")

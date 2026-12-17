@@ -141,12 +141,23 @@ half on a field node is a key compromise hiding behind a working link.
 ## The T3S3 gotchas, encoded rather than documented
 
 The ESP32-S3 uses native USB, and everything follows from that: the port re-enumerates on a
-hard reset, `ampy` hangs on this REPL, `esptool`'s auto-reset does not work. So the wizard uses
-`mpremote` for every file operation, enters download mode over the wire
-(`machine.bootloader()`) with the BOOT/RESET hold as the fallback, chains erase and write so
-the board stays in the loader between them, polls for the REPL afterwards instead of assuming
-it is back, and runs the verify scripts with `mpremote run`, which soft-resets and so does not
-drop the port.
+hard reset and `ampy` hangs on this REPL. So the wizard uses `mpremote` for every file
+operation, chains erase and write so the board stays in the loader between them, polls for the
+REPL afterwards instead of assuming it is back, and runs the verify scripts with `mpremote run`,
+which soft-resets and so does not drop the port.
+
+A board running MicroPython is asked into download mode over the wire
+(`machine.bootloader()`). A board that does not run MicroPython yet (new, or carrying another
+program) is reached by `esptool`'s own reset, which works on native USB too, and is named by the
+MAC its chip reports. Only a port that answers neither, such as a program that turned its USB
+port off, needs the BOOT button: hold it while plugging the board in.
+
+Asking a port's ROM loader resets whatever is on that port, and other USB serial devices show up
+under the same names. So `setup` asks before it looks on the ports that answered no REPL: Enter
+means yes when fewer than two boards answered, and no when a pair already did. `apply` has nobody
+to ask and never looks; a plan naming such a board is refused as missing. A board found this way
+that the fleet already registered is refused before any question about the deployment: it may
+only have a hung program, and flashing it would erase the identity the Hub knows it by.
 
 **Coming back from a flash is its own step.** The write ends with `--after hard_reset` and on
 this hardware the board still comes back silent: enumerated, present in `/dev`, answering no

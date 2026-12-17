@@ -1,8 +1,9 @@
 """Talks to a T3S3 over USB, with the bench's known problems handled in code.
 
-On native USB the port changes on every hard reset, `ampy` hangs, and esptool cannot reset the
-board. So file work uses `mpremote`, and MicroPython itself enters download mode. Only one program
-can hold a port. Commands go through an injected `Runner`, so the tests need no board.
+On native USB the port changes on every hard reset and `ampy` hangs. So file work uses
+`mpremote`; a board running MicroPython enters download mode when asked, and one that does not is
+reached through esptool's own reset. Only one program can hold a port. Commands go through an
+injected `Runner`, so the tests need no board.
 """
 import glob
 import shutil
@@ -123,6 +124,22 @@ def discover_boards(runner=None, globs=PORT_GLOBS):
     """The candidate ports that answer a MicroPython REPL, in discovery order."""
     runner = runner or Runner()
     return [port for port in candidate_ports(globs) if Board(port, runner=runner).alive()]
+
+
+def _short_mac(text):
+    """The last 8 hex digits of the `MAC: aa:bb:cc:dd:ee:ff` line esptool prints, or None.
+
+    The same 8 digits `mac()` reads from MicroPython: on these boards the WiFi station address
+    is the chip's base address, so a board is named the same before and after its first flash
+    (9eeff0ac on the bench, 2026-12-09, both ways).
+    """
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("MAC:"):
+            digits = "".join(c for c in line[len("MAC:"):].lower() if c in "0123456789abcdef")
+            if len(digits) == 12:
+                return digits[-8:]
+    return None
 
 
 class Board:
@@ -333,13 +350,39 @@ class Board:
 
     # --- flashing -----------------------------------------------------------------------
 
-    def enter_bootloader(self, timeout=30):
-        """Put the board in download mode over the wire, so a flash needs nobody at the bench.
+    def loader_mac(self, timeout=60, settle=3):
+        """The board's short MAC as its ROM loader reports it, or None if the loader is silent.
 
-        `esptool`'s auto-reset does not work on native USB, so the alternative is holding BOOT
-        and tapping RESET by hand. Asking MicroPython to do it works whenever the board is
-        still running MicroPython, which is every case except a board that is bricked or was
-        never flashed.
+        This is how a board that runs no MicroPython is found and named: esptool's own reset
+        reaches the loader over native USB with no button pressed (the bench, 2026-12-09, on a
+        T3S3 carrying another program and again fully erased). The board is reset back into
+        whatever it runs afterwards.
+
+        Asked twice before giving up: one esptool session in five that day failed with
+        pySerial's "Device not configured" and the next, three seconds later, worked. Only for
+        a port that answered no REPL, since it resets the board under whatever it was doing.
+        """
+        argv = [self.esptool, "--chip", CHIP, "--port", self.port,
+                "--before", "default_reset", "--after", "hard_reset", "chip_id"]
+        for attempt in range(2):
+            try:
+                returncode, out, _ = self.runner.run(argv, timeout=timeout)
+            except BoardError:
+                returncode, out = 1, ""
+            mac = _short_mac(out) if returncode == 0 else None
+            if mac:
+                return mac
+            if attempt == 0:
+                self._sleep(settle)
+        return None
+
+    def enter_bootloader(self, timeout=30):
+        """Put a board running MicroPython in download mode, so a flash needs nobody at the bench.
+
+        Asked of MicroPython rather than left to esptool's reset, because this board is running
+        a program and MicroPython stops it cleanly. esptool's reset does reach the loader over
+        native USB too: it is how a board with no MicroPython is flashed (`loader_mac`). Holding
+        BOOT is left for a port that answers neither.
         """
         returncode, out, err = self._mpremote(
             ["exec", "import machine; machine.bootloader()"], timeout=timeout)
@@ -353,13 +396,17 @@ class Board:
     def flash(self, bin_path, timeout=600):
         """Erase and write the firmware, keeping the board in the loader in between.
 
-        The two commands are chained rather than run independently because a hard reset out of
-        download mode would need another BOOT hold: the erase is told not to reset afterwards,
+        The two commands are chained so the board stays in the loader between them, with no
+        reboot into an erased flash in the middle: the erase is told not to reset afterwards,
         and the write is told the board is already in the loader and to hard-reset out of it
         at the end.
+
+        The erase starts with esptool's own reset into the loader, which was always its
+        default and is spelled out because a board running no MicroPython depends on it:
+        nothing else has put that board in the loader.
         """
         erase = [self.esptool, "--chip", CHIP, "--port", self.port,
-                 "--after", "no_reset", "erase_flash"]
+                 "--before", "default_reset", "--after", "no_reset", "erase_flash"]
         write = [self.esptool, "--chip", CHIP, "--port", self.port,
                  "--before", "no_reset", "--after", "hard_reset",
                  "write_flash", "-z", "0x0", bin_path]

@@ -43,9 +43,9 @@ pip3 install esptool mpremote
 #### Firmware
 
 AlLoRa runs on MicroPython, with the library built into the firmware, so there is nothing to copy
-for the library itself. Download `AlLoRa-t3s3-sx127x-firmware.bin` (or
-`AlLoRa-t3s3-sx1262-firmware.bin`) from the latest release on the
-[Releases page](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases).
+for the library itself. The firmware is not in the repository or its zip: download
+`AlLoRa-t3s3-sx127x-firmware.bin` (or `AlLoRa-t3s3-sx1262-firmware.bin`) under **Assets** on the
+[latest release](https://github.com/SMARTLAGOON/SMLG_AlLoRa/releases/latest).
 
 ### Steps
 
@@ -58,16 +58,18 @@ for the library itself. Download `AlLoRa-t3s3-sx127x-firmware.bin` (or
     On a Mac the port looks like `/dev/cu.usbmodem1101`, on Linux like `/dev/ttyACM0`. Below,
     `EDGE_PORT` and `HUB_PORT` stand for the two ports you find.
 
-2. **Flash the firmware on both boards.** Hold the **BOOT** button while you plug the board in,
-   then release it. Then:
+2. **Flash the firmware on both boards:**
 
     ```bash
     esptool.py --chip esp32s3 --port EDGE_PORT erase_flash
     esptool.py --chip esp32s3 --port EDGE_PORT write_flash -z 0x0 AlLoRa-t3s3-sx127x-firmware.bin
     ```
 
-    Unplug the board, plug it back in without the button, and do the same for the other board. The
-    port can change after flashing, so run `mpremote devs` again.
+    `esptool` usually resets the board into boot mode by itself. If it says it cannot connect,
+    hold the **BOOT** button while you plug the board in, release it, and run the commands again.
+    Then unplug the board and plug it back in, since it may stay silent after the write, and do
+    the same for the other board. The port can change after flashing, so run `mpremote devs`
+    again.
 
 3. **Load the Edge.** The Edge gets the program, its config, and a file to send in its `Outbox`
    folder:
