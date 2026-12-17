@@ -909,6 +909,59 @@ def test_a_failed_run_with_a_board_still_unflashed_is_not_sent_to_apply(
     assert "setup" in said and HUB_PORT in said
 
 
+def test_a_failed_run_never_restarts_an_unreached_board_that_has_no_micropython(
+        tmp_path, monkeypatch, capsys):
+    """The Edge phase fails, so the blank Hub is never reached. The run ends by restarting
+    every board it did not reach, and an mpremote reset on a board with no MicroPython only
+    fails, then tells the operator to tap RESET because "the files are already on it": no
+    file was ever written there."""
+    import tools.allora_provision.setup as setup_module
+    from tools.allora_provision.board import BoardError
+
+    def fails(*_a, **_k):
+        raise BoardError("the Edge phase failed")
+    monkeypatch.setattr(setup_module, "provision_edge", fails)
+    _images(monkeypatch, _image(tmp_path, "t3s3-sx127x"))
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    wire = _BlankWire(HUB_PORT)
+    code, tail = _run(_SEARCH + _ALL_DEFAULTS, tmp_path / "fleet", wire)
+
+    said = capsys.readouterr().out + tail
+    assert code != 0, said
+    assert not [a for a in wire.to_blank("reset") if a[0] == "mpremote"], said
+    assert "already on it" not in said
+
+
+def test_a_failed_run_whose_blank_board_was_already_flashed_is_sent_to_apply(
+        tmp_path, monkeypatch, capsys):
+    """The blank Edge is flashed and registered, then the Hub phase fails. That Edge answers a
+    REPL now, so `apply` finds it and resumes; "run setup again and extend that fleet" sends
+    the operator to extend a fleet that has no Hub yet."""
+    import tools.allora_provision.setup as setup_module
+    from tools.allora_provision.board import BoardError
+
+    real_hub = setup_module.provision_hub
+
+    def fails(*_a, **_k):
+        raise BoardError("the Hub phase failed")
+    monkeypatch.setattr(setup_module, "provision_hub", fails)
+    _images(monkeypatch, _image(tmp_path, "t3s3-sx127x"))
+    _ports(monkeypatch, EDGE_PORT, HUB_PORT)
+    wire = _BlankWire(EDGE_PORT)
+    # The blank board is listed second; it is picked as the Edge, everything else as offered.
+    code, tail = _run(_SEARCH + ("", "2") + _ALL_DEFAULTS[2:], tmp_path / "fleet", wire)
+
+    said = capsys.readouterr().out + tail
+    assert code != 0 and len(wire.flashed()) == 1, said
+    assert " apply " in said and "extend that fleet" not in said, said
+
+    # The advice holds: `apply` resumes from the plan with nothing asked.
+    monkeypatch.setattr(setup_module, "provision_hub", real_hub)
+    code, tail = _run((), tmp_path / "fleet", wire,
+                      argv=("apply", str(tmp_path / "fleet" / "plan.json")))
+    assert code == 0, capsys.readouterr().out + tail
+
+
 def test_a_new_board_beside_two_that_answer_is_found_when_asked(tmp_path, monkeypatch, capsys):
     """Extending a fleet means two boards that answer and a new one out of the box. The
     search is still offered then, and Enter declines it, so a desk of working boards and a

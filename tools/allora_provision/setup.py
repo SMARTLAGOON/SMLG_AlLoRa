@@ -281,11 +281,19 @@ def restart_the_rest(boards, owned, result, runner=None):
     restarted here: `run_plan` starts the ones it finished and leaves stopped the ones it may
     have left half written.
     """
-    # A board with no MicroPython was reset back into its own program by the question that
-    # found it, and a silent port was never a board this run could start.
     start_programs([Board(board["port"], runner=runner) for board in boards
-                    if not (board.get("blank") or board.get("silent"))
+                    if _takes_a_restart(board)
                     and (board["mac"] is None or board["mac"] not in owned)], result)
+
+
+def _takes_a_restart(board):
+    """Whether a board as discovery found it can be restarted into `main.py` by mpremote.
+
+    A board with no MicroPython was reset back into its own program by the question that
+    found it, and a silent port was never a board this run could start. An mpremote reset on
+    either only fails, then tells the operator the files are on it.
+    """
+    return not (board.get("blank") or board.get("silent"))
 
 
 def _label(board):
@@ -822,7 +830,9 @@ def run_plan(plan, boards, result, prompt=None, runner=None, sleep=None):
     # it at the prompt is a node doing nothing until somebody presses RESET. A board whose own
     # phase failed is not started into whatever half of the files it holds. A board the run
     # never reached was only read, at discovery, which stopped its program all the same, so it
-    # is started too: holding exactly the files it ran on, it is safe to.
+    # is started too: holding exactly the files it ran on, it is safe to. A board with no
+    # MicroPython is the exception: it is already back in its own program.
+    restartable = set(board["mac"] for board in boards if _takes_a_restart(board))
     finished, reached = [], set()
     try:
         for index, edge in enumerate(plan["edges"], start=1):
@@ -871,7 +881,8 @@ def run_plan(plan, boards, result, prompt=None, runner=None, sleep=None):
         verify_pair(finished[0], hub_board, fleet, result, posture=plan["posture"])
     finally:
         start_programs(finished + [Board(port, runner=runner, sleep=sleep)
-                                   for mac, port in ports.items() if mac not in reached],
+                                   for mac, port in ports.items()
+                                   if mac not in reached and mac in restartable],
                        result)
     return fleet
 
@@ -1125,8 +1136,12 @@ def _converse_and_run(prompt, args, result, found, owned, runner, sleep):
         # from there rather than starting the deployment again. Said here because the phase
         # that failed knows why it failed and not what surrounds it.
         prompt.say("")
+        # A blank board this run flashed was registered at the end of its phase, and answers a
+        # REPL now, so `apply` finds it. Only one still unregistered may hold no MicroPython.
+        registered = set(entry.get("mac") for entry in Fleet(fleet_path).entries())
         unflashed = [b["port"] for b in boards
-                     if b.get("blank") and b["mac"] in plan_module.macs(plan)]
+                     if b.get("blank") and b["mac"] in plan_module.macs(plan)
+                     and b["mac"] not in registered]
         if unflashed:
             # `apply` never searches a port that answers no REPL, so it cannot find these.
             prompt.bullet("the nodes that were finished are recorded in {}. Fix what the step "
