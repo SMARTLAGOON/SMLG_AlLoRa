@@ -1,9 +1,8 @@
 """The firmware images CI attaches to each GitHub release, fetched for a board that needs one.
 
-The images are not in the repository, so a newcomer's first wizard run used to offer a flash of
-a build that was never on the machine. This module reads the latest release and downloads one
-image, keeping it only when its SHA-256 matches the one GitHub publishes for the asset: a file
-that is about to be written over a board's whole flash is not taken on trust.
+The images are not in the repository, so a first wizard run used to offer a build never on the
+machine. One image is downloaded from the latest release and kept only when its SHA-256 matches
+the one GitHub publishes: a file written over a board's whole flash is not taken on trust.
 """
 import hashlib
 import json

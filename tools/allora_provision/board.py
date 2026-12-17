@@ -1,9 +1,8 @@
 """Talks to a T3S3 over USB, with the bench's known problems handled in code.
 
-On native USB the port changes on every hard reset and `ampy` hangs. So file work uses
-`mpremote`; a board running MicroPython enters download mode when asked, and one that does not is
-reached through esptool's own reset. Only one program can hold a port. Commands go through an
-injected `Runner`, so the tests need no board.
+On native USB the port changes on every hard reset and `ampy` hangs, so file work uses `mpremote`.
+MicroPython enters download mode when asked; a board without it is reset by esptool. One program
+holds a port at a time. Commands go through an injected `Runner`, so the tests need no board.
 """
 import glob
 import shutil
