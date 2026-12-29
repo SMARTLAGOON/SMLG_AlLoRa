@@ -1,4 +1,6 @@
 from AlLoRa.Data.Sinks.DataSink import DataSink
+from AlLoRa.utils.debug_utils import print
+from AlLoRa.utils.os_utils import make_dir
 
 
 class Disk_DataSink(DataSink):
@@ -15,4 +17,10 @@ class Disk_DataSink(DataSink):
         # when we know the source, else straight into result_path.
         source = reception.source if reception is not None else None
         path = self.result_path if source is None else self.result_path + "/" + source
+        # The node creates only its own configured folder, so a sink given another one creates it
+        # here: save() makes just the last level, and the file would never be saved. The folder
+        # above is not created: a missing SD card's mount point must fail, not land on flash.
+        error = make_dir(self.result_path)
+        if error is not None:
+            print("Error creating sink folder: ", self.result_path, ": ", error)
         file.save(path)
